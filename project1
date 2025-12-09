@@ -1,0 +1,159 @@
+import tkinter as tk
+from tkinter import messagebox, simpledialog, ttk
+import csv
+from datetime import datetime
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from collections import defaultdict
+
+# --- Functions ---
+def add_expense():
+    try:
+        amount = float(simpledialog.askstring("Input", "Enter amount:"))
+        category = simpledialog.askstring("Input", "Enter category:")
+        date = simpledialog.askstring("Input", "Enter date (YYYY-MM-DD):")
+        datetime.strptime(date, '%Y-%m-%d')  # validate date
+    except ValueError:
+        messagebox.showerror("Error", "Invalid input. Please try again.")
+        return
+    
+    # Save to CSV file
+    with open("expenses.csv", "a", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow([amount, category, date])
+    
+    messagebox.showinfo("Success", "Expense added successfully!")
+    view_expenses()
+    update_charts()
+
+def view_expenses(filtered_data=None):
+    for row in tree.get_children():
+        tree.delete(row)
+    data_to_show = filtered_data if filtered_data else read_expenses()
+    for row in data_to_show:
+        tree.insert("", tk.END, values=(row[0], row[1], row[2]))
+
+def read_expenses():
+    data = []
+    try:
+        with open("expenses.csv", "r") as file:
+            reader = csv.reader(file)
+            for row in reader:
+                data.append(row)
+    except FileNotFoundError:
+        pass
+    return data
+
+def total_expenses():
+    total = sum(float(row[0]) for row in read_expenses())
+    messagebox.showinfo("Total Expenses", f"Total spent: ${total:.2f}")
+
+def expenses_by_category():
+    category_totals = defaultdict(float)
+    for row in read_expenses():
+        category_totals[row[1]] += float(row[0])
+    
+    msg = "\n".join([f"{cat}: ${amt:.2f}" for cat, amt in category_totals.items()])
+    if not msg:
+        msg = "No expenses recorded yet."
+    messagebox.showinfo("Expenses by Category", msg)
+
+def filter_by_month():
+    month_year = simpledialog.askstring("Filter", "Enter month and year (MM-YYYY):")
+    try:
+        month, year = month_year.split("-")
+        month = int(month)
+        year = int(year)
+    except:
+        messagebox.showerror("Error", "Invalid format! Use MM-YYYY.")
+        return
+    
+    filtered = [row for row in read_expenses() if datetime.strptime(row[2], "%Y-%m-%d").month == month and datetime.strptime(row[2], "%Y-%m-%d").year == year]
+    view_expenses(filtered)
+    update_charts(filtered)
+
+def update_charts(filtered_data=None):
+    # Clear previous charts
+    for widget in chart_frame.winfo_children():
+        widget.destroy()
+    
+    data = filtered_data if filtered_data else read_expenses()
+    if not data:
+        return
+    
+    # Pie chart by category
+    category_totals = defaultdict(float)
+    for row in data:
+        category_totals[row[1]] += float(row[0])
+    
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8,4))
+    
+    # Pie chart
+    categories = list(category_totals.keys())
+    amounts = list(category_totals.values())
+    ax1.pie(amounts, labels=categories, autopct='%1.1f%%', startangle=90)
+    ax1.set_title("Expenses by Category")
+    
+    # Bar chart by day
+    daily_totals = defaultdict(float)
+    for row in data:
+        day = datetime.strptime(row[2], "%Y-%m-%d").day
+        daily_totals[day] += float(row[0])
+    
+    days = sorted(daily_totals.keys())
+    totals = [daily_totals[day] for day in days]
+    ax2.bar(days, totals, color="#2196F3")
+    ax2.set_title("Daily Spending")
+    ax2.set_xlabel("Day")
+    ax2.set_ylabel("Amount ($)")
+    
+    plt.tight_layout()
+    canvas = FigureCanvasTkAgg(fig, master=chart_frame)
+    canvas.draw()
+    canvas.get_tk_widget().pack()
+
+# --- GUI Setup ---
+root = tk.Tk()
+root.title("💸 Expense Tracker")
+root.geometry("900x600")
+root.config(bg="#f0f4f8")
+
+# --- Buttons Frame ---
+btn_frame = tk.Frame(root, bg="#f0f4f8")
+btn_frame.pack(pady=10)
+
+btn_add = tk.Button(btn_frame, text="Add Expense", command=add_expense, width=18, bg="#4CAF50", fg="white")
+btn_add.grid(row=0, column=0, padx=5, pady=5)
+
+btn_view = tk.Button(btn_frame, text="View Expenses", command=lambda: view_expenses(), width=18, bg="#2196F3", fg="white")
+btn_view.grid(row=0, column=1, padx=5, pady=5)
+
+btn_total = tk.Button(btn_frame, text="Total Expenses", command=total_expenses, width=18, bg="#FF9800", fg="white")
+btn_total.grid(row=0, column=2, padx=5, pady=5)
+
+btn_category = tk.Button(btn_frame, text="Expenses by Category", command=expenses_by_category, width=18, bg="#9C27B0", fg="white")
+btn_category.grid(row=0, column=3, padx=5, pady=5)
+
+btn_filter = tk.Button(btn_frame, text="Filter by Month", command=filter_by_month, width=18, bg="#607D8B", fg="white")
+btn_filter.grid(row=0, column=4, padx=5, pady=5)
+
+btn_exit = tk.Button(btn_frame, text="Exit", command=root.destroy, width=18, bg="#f44336", fg="white")
+btn_exit.grid(row=0, column=5, padx=5, pady=5)
+
+# --- Treeview for expense list ---
+columns = ("Amount", "Category", "Date")
+tree = ttk.Treeview(root, columns=columns, show="headings", height=10)
+tree.heading("Amount", text="Amount ($)")
+tree.heading("Category", text="Category")
+tree.heading("Date", text="Date")
+tree.pack(pady=10)
+
+# --- Chart Frame ---
+chart_frame = tk.Frame(root, bg="#f0f4f8")
+chart_frame.pack(pady=10)
+
+# Load expenses and charts initially
+view_expenses()
+update_charts()
+
+root.mainloop()
